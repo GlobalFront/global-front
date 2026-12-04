@@ -9,10 +9,33 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: FirebaseExtended/action-hosting-deploy@v0
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          projectId: globalfront2-56bdc
-          channelId: live
+          node-version: 22
+
+      - name: Write service account key
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then echo "::error::Secret FIREBASE_SERVICE_ACCOUNT is empty or missing"; exit 1; fi
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          if ! jq -e '.type=="service_account" and .project_id and .private_key and .client_email' "$RUNNER_TEMP/sa.json" >/dev/null; then
+            echo "::error::Secret FIREBASE_SERVICE_ACCOUNT is not a valid service account JSON (pasted incompletely?)"; exit 1
+          fi
+          echo "::notice::Service account: $(jq -r .client_email "$RUNNER_TEMP/sa.json") (project $(jq -r .project_id "$RUNNER_TEMP/sa.json"))"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+
+      - name: Deploy
+        run: |
+          set -o pipefail
+          if npx --yes firebase-tools@latest deploy --only hosting --project globalfront2-56bdc --non-interactive 2>&1 | tee deploy.log; then
+            echo "::notice::Deployed to https://globalfront2-56bdc.web.app"
+          else
+            grep -iE 'error|denied|permission|not found|disabled|enable|HTTP' deploy.log | tail -n 15 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
+
+      - name: Remove key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
