@@ -951,7 +951,7 @@ let S=[],C=[],sid=1,P=0,day=0,started=false,over=false,spd=1,lastSpd=1,sel=[],ba
 const SPEEDS=[0,1,2,4,4];
 const cnt=s=>Math.max(0,Math.ceil(s.hp-1e-4));
 const byId=id=>S.find(s=>s.id===id);
-const COS_B=Math.cos(70/RE),COS_NEAR=Math.cos(25/RE),COS_C=Math.cos(80/RE),COS_M=Math.cos(25/RE),COS_EMB=Math.cos(260/RE);
+const COS_DOCK=Math.cos(2/RE),COS_B=Math.cos(70/RE),COS_NEAR=Math.cos(25/RE),COS_C=Math.cos(80/RE),COS_M=Math.cos(25/RE),COS_EMB=Math.cos(260/RE);
 /* deterministic simulation RNG (mulberry32) so every multiplayer client simulates the same war */
 let RNGS=12345;function RNG(){RNGS=(RNGS+0x6D2B79F5)|0;let t=RNGS;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}
 let HUM=new Set();
@@ -1062,6 +1062,8 @@ function issueOrder(list,P2){
   if(land.some(g=>!emb.has(g)&&!g.car)&&!msg)msg='Transports full or too far away: some troops stay ashore';
  }
  for(const s of sea){if(conv.has(s))continue;const r=route(s.pos,P2,'sea');setRoute(s,r);if(r.trunc&&r.frac<.97)msg=msg||'Ships stop at the coastline'}
+ /* tropas terrestres: una orden dentro del area de una ciudad va a la ciudad misma, asi la tropa reposa junto a ella */
+ if(land.length){let bc=null,bd=COS_C;for(const c of C){const d=c.pos.dot(P2);if(d>bd){bd=d;bc=c}}if(bc)P2=bc.pos.clone()}
  const LP=land.length&&!isLand(P2)?nearestLand(P2):P2;for(const g of land){if(emb.has(g)||g.car)continue;const r=route(g.pos,LP,'land');setRoute(g,r);if(r.trunc)msg=msg||'No land route: select Transports with the troops to cross water'}
  return msg;
 }
@@ -1413,13 +1415,13 @@ let CG_=null,CG_C=null;function CGR(){if(CG_C!==C){CG_C=C;CG_=gridOf(C)}return C
    defending your own city: infantry x1.5. Open field and allied help: x1 */
 function battleDM(s){const t=s.t;if(t!=='inf'&&t!=='arm'&&t!=='bmb')return 1;let c=null;for(const k of nearU(CGR(),s.pos,_nb2)){const q=C[k];if(q.pos.dot(s.pos)>COS_C){c=q;break}}if(!c)return 1;
  if(c.o===s.o)return t==='inf'?1.5:1;if(hostile(s.o,c.o))return t==='bmb'?2:t==='arm'?1.5:1;return 1}
-/* pasar cerca de una ciudad enemiga NO inicia combate: solo si la orden termina dentro del punto de la ciudad (o la unidad ya esta dentro) */
+/* pasar cerca (o a traves) de una ciudad enemiga NO inicia combate: solo si la orden termina dentro de la ciudad; la guarnicion de una ciudad aliada tampoco frena el paso */
 const _nb3=[];
 /* barco vs tropa terrestre: solo hay combate si la tropa esta en la orilla (agua a menos de ~28 km) */
 function coastal(s){if(s._ccx===s.pos.x&&s._ccz===s.pos.z)return s._cc;let r=false;for(let k=0;k<8&&!r;k++)if(!isLand(bearing(s.pos,k/8*6.2832,28)))r=true;s._ccx=s.pos.x;s._ccz=s.pos.z;return s._cc=r}
 function navLand(a,b){const da=T[a.t].d,db=T[b.t].d;if(da==='sea'&&db==='land')return!coastal(b);if(db==='sea'&&da==='land')return!coastal(a);return false}
 function passBy(a,b){if(a.dest&&b.dest)return false;const m=a.dest?a:b,g=a.dest?b:a;if(m.wasB||g.wasB||m.battle||g.battle)return false;let c=null;for(const k of nearU(CGR(),g.pos,_nb3)){const q=C[k];if(q.pos.dot(g.pos)>COS_C){c=q;break}}
- if(!c||c.o!==g.o||!hostile(m.o,c.o))return false;if(m.pos.dot(c.pos)>COS_C)return false;const end=m.legs&&m.legs.length?m.legs[m.legs.length-1]:m.dest;return!(end&&end.dot(c.pos)>COS_C)}
+ if(!c||(c.o!==g.o&&!allied(c.o,g.o))||!hostile(m.o,g.o))return false;const end=m.legs&&m.legs.length?m.legs[m.legs.length-1]:m.dest;return!(end&&end.dot(c.pos)>COS_C)}
 function fight(dt){
  const act=S.filter(s=>!s.car&&s.hp>0&&!(T[s.t].d==='air'&&s.dest));
  for(const s of S){s.wasB=!!s.battle;s.battle=null}
@@ -1705,7 +1707,9 @@ function syncUnits(tm){syncNK(tm);{const p=cam.position,q=cam.quaternion,qq=q.x+
   if(hi){const onC=detT>.3&&nearU(CGR(),s.pos,_nb2).some(k=>{const c=C[k];return c.d&&c.d.visible&&c.pos.dot(s.pos)>COS_C});s.rimOn=onC}
   const up0=MP.on&&s.pp?s.pp.clone().lerp(s.pos,MP.alpha).normalize():s.pos,bf=BF.get(s);s.vis=s.vis||up0.clone();s.vis.lerp(bf&&!s.retreat?bf.p:up0,bf?.06:.2).normalize();if(s.vis.dot(up0)<Math.cos(.05))s.vis.copy(up0);const up=s.vis;const k=TYPES.indexOf(s.t),a=k/7*Math.PI*2;
   let e=new V3(0,1,0).cross(up);if(e.lengthSq()<1e-9)e.set(1,0,0);e.normalize();const nn=up.clone().cross(e);
-  const om=bf?0:sc*.7*ZK();let off=e.multiplyScalar(Math.cos(a)*om).add(nn.multiplyScalar(Math.sin(a)*om));if(T[s.t].d==='land'&&!isLandVis(up.clone().add(off)))off.set(0,0,0);else if(T[s.t].d==='sea'&&isLandVis(up.clone().add(off)))off.set(0,0,0);
+  const om=bf?0:sc*.7*ZK();let off=e.multiplyScalar(Math.cos(a)*om).add(nn.multiplyScalar(Math.sin(a)*om));
+  /* tropa terrestre quieta en una ciudad: reposa en fila al lado de la bandera de la ciudad (infanteria y tanques uno junto al otro) */
+  if(!bf&&!s.dest&&T[s.t].d==='land'&&nearU(CGR(),s.pos,_nb2).some(k=>C[k].pos.dot(s.pos)>COS_DOCK)){const u=sc*ZK(),e2=new V3(0,1,0).cross(up);if(e2.lengthSq()<1e-9)e2.set(1,0,0);e2.normalize();const n2=up.clone().cross(e2).normalize();off=e2.multiplyScalar((s.t==='inf'?-.55:.55)*u).add(n2.multiplyScalar(1.25*u))}if(T[s.t].d==='land'&&!isLandVis(up.clone().add(off)))off.set(0,0,0);else if(T[s.t].d==='sea'&&isLandVis(up.clone().add(off)))off.set(0,0,0);
   const air=T[s.t].d==='air',alt=air?1+sc*1.5+Math.sin(tm*2+s.id)*sc*.1:ALT[T[s.t].d]+(T[s.t].d==='sea'?Math.sin(tm*1.5+s.id)*sc*.04:0);
   const rp=up.clone().add(off).normalize().multiplyScalar(alt);s.rp=rp;
   s.g.position.copy(rp);orient(s.g,rp,bf&&!s.retreat?bf.h:s.head);const tq=tiltQ(rp);s.g.quaternion.premultiply(tq);const uk=1;/* las unidades mantienen siempre su tamano: el ajuste por territorio pequeno es solo para landmarks */s.g.scale.setScalar(sc*.75*ZK()*uk*(s.t==='bmb'?1.15:1));s.top=tiltPt(tq,rp,rp.clone().add(up.clone().normalize().multiplyScalar(sc*1.15)));
