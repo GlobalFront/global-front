@@ -1080,6 +1080,12 @@ function issueOrder(list,P2){
 const FRIENDS=[['US','GB','FR','DE','IT','CA','ES','PT','NL','PL','NO','SE','GR','TR','AU','JP','KR','IL','PH','UA'],['RU','CN','KP','IR','CU','VE','KZ'],['SA','AE','EG','MA','PK','IQ'],['MX','BR','AR','CO','CL','PE'],['NG','ZA','KE','ET','EG','DZ'],['IN','BD','TH','MY','SG','ID','VN','PH','JP']];
 const RIVALS=[['GR','TR'],['DZ','MA']];
 function friend(a,b){if(a===b||a>=NEU||b>=NEU)return false;const x=F[a].iso,y=F[b].iso;if(RIVALS.some(([p,q])=>p===x&&q===y||p===y&&q===x))return false;return FRIENDS.some(g=>g.includes(x)&&g.includes(y))}
+/* una alianza solo se pide a naciones cercanas: la distancia mas corta entre sus ciudades debe ser de 4500 km o menos (nada de pedir ayuda a otro continente) */
+const NEAR_KM=4500,_nearC=new Map();
+function near(a,b){if(a===b||a>=NEU||b>=NEU)return false;const k=a<b?a*100+b:b*100+a;let v=_nearC.get(k);if(v===undefined){let m=1e9;const r=Math.PI/180;
+ for(const x of CN[a][4])for(const y of CN[b][4]){const c=Math.sin(x[1]*r)*Math.sin(y[1]*r)+Math.cos(x[1]*r)*Math.cos(y[1]*r)*Math.cos((x[2]-y[2])*r);m=Math.min(m,Math.acos(Math.max(-1,Math.min(1,c)))*6371)}
+ v=m<=NEAR_KM;_nearC.set(k,v)}return v}
+const peer=(a,b)=>friend(a,b)&&near(a,b);
 let ALS=[];
 const allyOf=o=>ALS.find(a=>a.m.has(o));
 function allied(a,b){if(a===b)return false;const x=allyOf(a);return!!x&&x.m.has(b)}
@@ -1194,8 +1200,8 @@ const topThreat=o=>{const t=F[o].thr||{};let best=null,bv=0;for(const k in t)if(
 let offer=null,offerT=0;
 function aiAllianceCheck(fi){const f=F[fi];if(allyOf(fi))return;const E=topThreat(fi);if(E===null||(f.thr[E]||0)<4.5||allied(fi,E))return;
  const pe=power(E),pf=power(fi);if(pe<pf*1.45)return;
- const cands=F.slice(0,NEU).map((x,i)=>i).filter(i=>i!==fi&&i!==E&&!HUM.has(i)&&!F[i].dead&&friend(fi,i)&&!allyOf(i)&&C.some(c=>c.o===i)).sort((a,b)=>power(b)-power(a)).slice(0,2);
- for(const h of [...HUM].sort((a,b)=>a-b)){const fh=F[h];if(E!==h&&friend(fi,h)&&ALS.filter(a=>a.m.has(h)).length<2&&!fh.offer&&day>(fh.offerT||0)&&C.some(c=>c.o===h)){fh.offer={fi,E,until:day+3};fh.offerT=day+8;if(h===P)showOffer(fi,E);return}}
+ const cands=F.slice(0,NEU).map((x,i)=>i).filter(i=>i!==fi&&i!==E&&!HUM.has(i)&&!F[i].dead&&peer(fi,i)&&!allyOf(i)&&C.some(c=>c.o===i)).sort((a,b)=>power(b)-power(a)).reduce((ch,i)=>ch.length<2&&ch.every(x=>near(x,i))?[...ch,i]:ch,[]);/* todos los aliados deben estar cerca unos de otros */
+ for(const h of [...HUM].sort((a,b)=>a-b)){const fh=F[h];if(E!==h&&peer(fi,h)&&ALS.filter(a=>a.m.has(h)).length<2&&!fh.offer&&day>(fh.offerT||0)&&C.some(c=>c.o===h)){fh.offer={fi,E,until:day+3};fh.offerT=day+8;if(h===P)showOffer(fi,E);return}}
  if(cands.length&&ALS.length<6)formAlliance([fi,...cands],E)}
 function showOffer(fi,E){offer={fi,E};const el=$('#offer');
  el.innerHTML=`<div class="of"><b><span class="fe">${FI(fi)}</span> ${F[fi].n}</b><span>offers an alliance against <span class="fe">${FI(E)}</span> ${F[E].n}</span></div><div class="row"><button class="bb pri" id="ofy">Accept</button><button class="bb" id="ofn">Decline</button></div>`;
@@ -1204,6 +1210,7 @@ function showOffer(fi,E){offer={fi,E};const el=$('#offer');
 function closeOffer(){offer=null;$('#offer').style.display='none'}
 function requestAlly(i,E){return act('ar',{i,E})}
 function allyRequest(o,i,E){const tst=o===P?(m=>toast(m)):()=>{};if(i===o||i===E||o===E||F[i].dead)return;if(o===P&&!ALS.some(x=>x.m.has(P)&&x.enemy===E)&&ALS.filter(x=>x.m.has(P)).length>=2){tst('Maximum 2 alliances. Leave one first');return}const a=allyOf(i);
+ if(!near(o,i)||ALS.some(x=>x.m.has(o)&&x.enemy===E&&[...x.m].some(m=>m!==i&&!near(m,i)))){tst(`${F[i].n} is too far away to help`);return}
  if(a&&a.enemy!==E){tst(`${F[i].n} is already in another alliance`);return}if(allied(i,E)){tst(`${F[i].n} is allied with ${F[E].n}`);return}
  /* la IA pondera si le conviene: amenaza del enemigo comun, distancia a el, fuerza del aliado, amistad historica; rechaza si el enemigo es amigo suyo o si la guerra seria suicida */
  const kmE=Math.acos(Math.max(-1,Math.min(1,CAPS[i].pos.dot(CAPS[E].pos))))*RE,pwE=power(E),pwI=power(i),pwO=power(o),thrE=(F[i].thr&&F[i].thr[E])||0;
@@ -1220,10 +1227,10 @@ function renderAllyPanel(){panelMode='ally';panel.style.display='block';document
  if(al){h+=`<div class="meta">Allied against <span class="fe">${FI(al.enemy)}</span> ${F[al.enemy].n}. Allies never fight each other. It ends when the enemy is defeated.</div><div class="row">${[...al.m].filter(o=>o!==P).map(o=>`<span class="chip"><span class="fe">${FI(o)}</span> ${F[o].n}</span>`).join('')}<button class="bb" id="leave">Leave alliance</button></div>`}
  const thr=F[P].thr||{},foes=Object.keys(thr).map(Number).filter(k=>k!==NEU&&!F[k].dead&&thr[k]>.2&&C.some(c=>c.o===k)).sort((a,b)=>thr[b]-thr[a]).slice(0,3);
  const E=al?al.enemy:panelFoe!==null&&foes.includes(panelFoe)?panelFoe:foes[0];
- if(!al&&!foes.length)h+=`<div class="meta">No nation is attacking you right now. When a rival attacks, you can ask nations with historic ties for help here.</div>`;
+ if(!al&&!foes.length)h+=`<div class="meta">No nation is attacking you right now. When a rival attacks, you can ask nearby nations with historic ties for help here.</div>`;
  else{if(!al)h+=`<div class="meta">Ask for help against:</div><div class="row">${foes.map(k=>`<button class="bb${k===E?' pri':''}" data-foe="${k}"><span class="fe">${FI(k)}</span> ${F[k].n}</button>`).join('')}</div>`;
-  const fr=F.slice(0,NEU).map((x,i)=>i).filter(i=>i!==P&&i!==E&&!F[i].dead&&friend(P,i)&&!(al&&al.m.has(i))&&C.some(c=>c.o===i)).sort((a,b)=>power(b)-power(a)).slice(0,8);
-  h+=`<div class="meta" style="margin-top:8px">Nations with historic ties:</div><div class="grid">${fr.map(i=>`<button class="bb" data-ask="${i}"><span class="fe">${FI(i)}</span> ${F[i].n}<small>${allyOf(i)?'in another alliance':(F[i].refuse||0)>day?'refused recently':'ask for help'}</small></button>`).join('')||'<span class="meta">No friendly nations remain.</span>'}</div>`}
+  const fr=F.slice(0,NEU).map((x,i)=>i).filter(i=>i!==P&&i!==E&&!F[i].dead&&peer(P,i)&&!(al&&al.m.has(i))&&C.some(c=>c.o===i)).sort((a,b)=>power(b)-power(a)).slice(0,8);
+  h+=`<div class="meta" style="margin-top:8px">Nearby nations with historic ties:</div><div class="grid">${fr.map(i=>`<button class="bb" data-ask="${i}"><span class="fe">${FI(i)}</span> ${F[i].n}<small>${allyOf(i)?'in another alliance':(F[i].refuse||0)>day?'refused recently':'ask for help'}</small></button>`).join('')||'<span class="meta">No friendly nations nearby.</span>'}</div>`}
  panel.innerHTML=h;$('#x').onclick=closePanel;if(al)$('#leave').onclick=()=>{al.m.delete(P);if(al.m.size<2)dissolve(al,'has dissolved');else{toast('You left the alliance');renderAllyBtn()}renderAllyPanel()};
  panel.querySelectorAll('[data-foe]').forEach(b=>b.onclick=()=>{panelFoe=+b.dataset.foe;renderAllyPanel()});
  panel.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>requestAlly(+b.dataset.ask,E))}
