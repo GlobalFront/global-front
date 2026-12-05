@@ -2880,6 +2880,8 @@ const v3a=v=>[+v.x.toFixed(5),+v.y.toFixed(5),+v.z.toFixed(5)],a3v=a=>new V3(a[0
 function lsGet(k){try{const v=localStorage.getItem(k);return v?JSON.parse(v):null}catch(e){return null}}
 function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}
 function lsDel(k){try{localStorage.removeItem(k)}catch(e){}}
+/* one-time wipe of saved games made before the December 2026 city rebalance (settings and tutorial flags are kept) */
+const SAVE_VER='2';try{if(localStorage.getItem('gf-savever')!==SAVE_VER){['gf-auto','gf-slot-0','gf-slot-1','gf-slot-2'].forEach(lsDel);localStorage.setItem('gf-savever',SAVE_VER)}}catch(e){}
 function snapshot(){return{v:1,P,DIFF,day,sid,at:Date.now(),nation:F[P].n,flag:F[P].flag,cities:C.filter(c=>c.o===P&&c.k!=='x').length,
  F:F.map(f=>({m:f.money,n:f.nukes,d:!!f.dead,thr:f.thr||{},rf:f.refuse||0,tg:f.tgt?C.indexOf(f.tgt):-1,st:f.stage?C.indexOf(f.stage):-1,am:!!f.amph})),
  C:C.map(c=>[c.o,c.qs,c.capDay===undefined?null:+c.capDay.toFixed(2),c.nk?c.nk.left:null,c.nkR?1:0,c.nkCd||0,c.nkHit||0]),N:C.map(c=>c.n),
