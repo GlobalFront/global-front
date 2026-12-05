@@ -959,7 +959,7 @@ let S=[],C=[],sid=1,P=0,day=0,started=false,over=false,spd=1,lastSpd=1,sel=[],ba
 const SPEEDS=[0,1,2,4,4];
 const cnt=s=>Math.max(0,Math.ceil(s.hp-1e-4));
 const byId=id=>S.find(s=>s.id===id);
-const COS_DOCK=Math.cos(2/RE),COS_B=Math.cos(70/RE),COS_NEAR=Math.cos(25/RE),COS_C=Math.cos(80/RE),COS_M=Math.cos(25/RE),COS_EMB=Math.cos(260/RE);
+const COS_DOCK=Math.cos(2/RE),COS_STACK=Math.cos(12/RE),COS_B=Math.cos(70/RE),COS_NEAR=Math.cos(25/RE),COS_C=Math.cos(80/RE),COS_M=Math.cos(25/RE),COS_EMB=Math.cos(260/RE);
 /* deterministic simulation RNG (mulberry32) so every multiplayer client simulates the same war */
 let RNGS=12345;function RNG(){RNGS=(RNGS+0x6D2B79F5)|0;let t=RNGS;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}
 let HUM=new Set();
@@ -1416,7 +1416,7 @@ function arrive(s){
 // spatial hash on the unit sphere: only units in neighbouring cells are compared (same results, far less work)
 const GH=.0128;function gridOf(list){const m=new Map();for(let i=0;i<list.length;i++){const p=list[i].pos,k=((Math.floor(p.x/GH)+600)*1300+(Math.floor(p.y/GH)+600))*1300+(Math.floor(p.z/GH)+600);let a=m.get(k);if(!a)m.set(k,a=[]);a.push(i)}return m}
 function nearU(m,p,out){const x=Math.floor(p.x/GH)+600,y=Math.floor(p.y/GH)+600,z=Math.floor(p.z/GH)+600;out.length=0;for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(let c=-1;c<=1;c++){const l=m.get(((x+a)*1300+(y+b))*1300+(z+c));if(l)for(const i of l)out.push(i)}return out}
-const _nb=[],_nb2=[];
+const _nb=[],_nb2=[],_nb4=[];
 function nearIdx(m,p){const x=Math.floor(p.x/GH)+600,y=Math.floor(p.y/GH)+600,z=Math.floor(p.z/GH)+600,out=[];for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(let c=-1;c<=1;c++){const l=m.get(((x+a)*1300+(y+b))*1300+(z+c));if(l)for(const i of l)out.push(i)}return out.sort((u,v)=>u-v)}
 let BSITES=[];/* fixed battle points, kept from tick to tick */
 let CG_=null,CG_C=null;function CGR(){if(CG_C!==C){CG_C=C;CG_=gridOf(C)}return CG_}
@@ -1715,18 +1715,23 @@ const CAMK={x:0,y:0,z:0,q:0,s:0,still:false};const _cf=new THREE.Frustum(),_cm=n
 function syncUnits(tm){syncNK(tm);{const p=cam.position,q=cam.quaternion,qq=q.x+q.y*3+q.z*7+q.w*11;CAMK.still=p.x===CAMK.x&&p.y===CAMK.y&&p.z===CAMK.z&&qq===CAMK.q&&sc===CAMK.s;CAMK.x=p.x;CAMK.y=p.y;CAMK.z=p.z;CAMK.q=qq;CAMK.s=sc}
  if(IDLE.on){ubBegin();ubEnd();for(const s of S)if(s.g)s.g.visible=false;return}battleFormation();
  sc=.0068*(cD-1)+.0052;cam.updateMatrixWorld();_cm.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);_cf.setFromProjectionMatrix(_cm);ubBegin();const gk=1-GRAY.value*.4;haloMatG.opacity=.45*gk;haloMatA.opacity=.25*gk;
+ const IDL=S.filter(x=>!x.car&&!x.dest&&x.hp>0&&T[x.t].d==='land'&&!BF.has(x)),IG=gridOf(IDL);
  for(const s of S){
   if(!s.g){s.g=new THREE.Group();const ring=unitRing();s.g.add(ring);s.g.userData.ring=ring;scene3.add(s.g)}
   if(s.car||!visible(s.pos)){s.g.visible=false;continue}
   const hi=hiLOD(s.pos),nl=Math.max(1,Math.min(LAYER_MAX,cnt(s)));
   _cs.center.copy(s.pos);_cs.radius=sc*(6+nl)+(BF.has(s)?.07:0);if(!_cf.intersectsSphere(_cs)){s.g.visible=false;s._ok=false;s.rp=null;continue}
-  if(CAMK.still&&s._ok&&!s._sm&&!MP.on&&T[s.t].d==='land'&&s.vis&&s.vis.dot(s.pos)>.99999999&&!s.battle&&!s.wasB&&s._px===s.pos.x&&s._py===s.pos.y&&s._pz===s.pos.z&&s._nl===nl&&s._hi===hi&&s._rim===s.rimOn&&sel.includes(s)===s._sel){s.g.visible=true;pushUnit(s,nl,hi,true);if(hi&&s._hp)pushHalo(s._hp,s._hs,false);continue}
+  /* reposo en fila: solo cuando varias tropas quietas coinciden en el mismo punto (creadas en la ciudad, bajadas de un barco, juntadas por una orden) */
+  let gN=1,gR=0;if(!s.dest&&T[s.t].d==='land'&&!BF.has(s)){const nb=[];for(const j of nearU(IG,s.pos,_nb4)){const q=IDL[j];if(q.pos.dot(s.pos)>COS_STACK)nb.push(q)}if(nb.length>1){nb.sort((a,b)=>a.id-b.id);const r=nb.indexOf(s);if(r>=0){gN=nb.length;gR=r}}}
+  if(CAMK.still&&s._ok&&!s._sm&&s._gn===gN&&s._gr===gR&&!MP.on&&T[s.t].d==='land'&&s.vis&&s.vis.dot(s.pos)>.99999999&&!s.battle&&!s.wasB&&s._px===s.pos.x&&s._py===s.pos.y&&s._pz===s.pos.z&&s._nl===nl&&s._hi===hi&&s._rim===s.rimOn&&sel.includes(s)===s._sel){s.g.visible=true;pushUnit(s,nl,hi,true);if(hi&&s._hp)pushHalo(s._hp,s._hs,false);continue}
   if(hi){const onC=detT>.3&&nearU(CGR(),s.pos,_nb2).some(k=>{const c=C[k];return c.d&&c.d.visible&&c.pos.dot(s.pos)>COS_C});s.rimOn=onC}
   const up0=MP.on&&s.pp?s.pp.clone().lerp(s.pos,MP.alpha).normalize():s.pos,bf=BF.get(s);s.vis=s.vis||up0.clone();s.vis.lerp(bf&&!s.retreat?bf.p:up0,bf?.06:.2).normalize();if(s.vis.dot(up0)<Math.cos(.05))s.vis.copy(up0);const up=s.vis;const k=TYPES.indexOf(s.t),a=k/7*Math.PI*2;
   let e=new V3(0,1,0).cross(up);if(e.lengthSq()<1e-9)e.set(1,0,0);e.normalize();const nn=up.clone().cross(e);
   const om=bf?0:sc*.7*ZK();let off=e.multiplyScalar(Math.cos(a)*om).add(nn.multiplyScalar(Math.sin(a)*om));
-  /* tropa terrestre quieta en una ciudad: reposa en fila al lado de la bandera de la ciudad (infanteria y tanques uno junto al otro) */
-  if(!bf&&!s.dest&&T[s.t].d==='land'&&nearU(CGR(),s.pos,_nb2).some(k=>C[k].pos.dot(s.pos)>COS_DOCK)){const u=sc*ZK(),e2=new V3(0,1,0).cross(up);if(e2.lengthSq()<1e-9)e2.set(1,0,0);e2.normalize();const n2=up.clone().cross(e2).normalize();off=e2.multiplyScalar((s.t==='inf'?-.55:.55)*u).add(n2.multiplyScalar(1.25*u))}if(T[s.t].d==='land'&&!isLandVis(up.clone().add(off)))off.set(0,0,0);else if(T[s.t].d==='sea'&&isLandVis(up.clone().add(off)))off.set(0,0,0);
+  /* varias tropas coinciden: se acomodan en fila (hasta 5 por fila); junto a una ciudad se apartan un poco de su bandera */
+  if(gN>1){const u=sc*ZK(),e2=new V3(0,1,0).cross(up);if(e2.lengthSq()<1e-9)e2.set(1,0,0);e2.normalize();const n2=up.clone().cross(e2).normalize(),cols=Math.min(gN,5),col=gR%cols,row=(gR/cols)|0,nearC=nearU(CGR(),s.pos,_nb2).some(k=>C[k].pos.dot(s.pos)>COS_DOCK);
+   off=e2.multiplyScalar((col-(cols-1)/2)*1.15*u).addScaledVector(n2,(nearC?1.25:0)*u-row*1.15*u)}
+  if(T[s.t].d==='land'&&!isLandVis(up.clone().add(off)))off.set(0,0,0);else if(T[s.t].d==='sea'&&isLandVis(up.clone().add(off)))off.set(0,0,0);
   const air=T[s.t].d==='air',alt=air?1+sc*1.5+Math.sin(tm*2+s.id)*sc*.1:ALT[T[s.t].d]+(T[s.t].d==='sea'?Math.sin(tm*1.5+s.id)*sc*.04:0);
   /* el desplazamiento visual (reposo en fila junto a la ciudad / sitio en columna) se desliza hacia su nuevo valor en vez de saltar */
   if(!s.so)s.so=off.clone();else s.so.lerp(off,.1);s._sm=s.so.distanceToSquared(off)>(sc*.015)*(sc*.015);if(!s._sm)s.so.copy(off);off=s.so.clone();
@@ -1734,7 +1739,7 @@ function syncUnits(tm){syncNK(tm);{const p=cam.position,q=cam.quaternion,qq=q.x+
   s.g.position.copy(rp);orient(s.g,rp,bf&&!s.retreat?bf.h:s.head);const tq=tiltQ(rp);s.g.quaternion.premultiply(tq);const uk=1;/* las unidades mantienen siempre su tamano: el ajuste por territorio pequeno es solo para landmarks */s.g.scale.setScalar(sc*.75*ZK()*uk*(s.t==='bmb'?1.15:1));s.top=tiltPt(tq,rp,rp.clone().add(up.clone().normalize().multiplyScalar(sc*1.15)));
   if(!visible(rp)){s.g.visible=false;continue}
   s.g.visible=true;s.g.userData.ring.visible=sel.includes(s);pushUnit(s,nl,hi);
-  if(hi)pushHalo(rp,sc*.75*ZK()*(air?2.2:2.7),air);s._ok=!bf;s._px=s.pos.x;s._py=s.pos.y;s._pz=s.pos.z;s._nl=nl;s._hi=hi;s._rim=s.rimOn;s._sel=sel.includes(s);s._hp=rp;s._hs=sc*.75*ZK()*2.7;
+  if(hi)pushHalo(rp,sc*.75*ZK()*(air?2.2:2.7),air);s._ok=!bf;s._gn=gN;s._gr=gR;s._px=s.pos.x;s._py=s.pos.y;s._pz=s.pos.z;s._nl=nl;s._hi=hi;s._rim=s.rimOn;s._sel=sel.includes(s);s._hp=rp;s._hs=sc*.75*ZK()*2.7;
  }
  ubEnd();
 }
