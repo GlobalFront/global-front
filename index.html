@@ -1367,7 +1367,7 @@ function setup(pf){
  P=pf;S=[];sid=1;day=0;sel=[];battles=[];missiles=[];over=false;
  RNGS=MP.on?MP.seed:(Math.random()*4294967296)|0;HUM=new Set(MP.on?MP.nats:[pf]);UPK.v=[];
  for(const c of (C||[]))if(c.tl){scene.remove(c.tl.mesh);c.tl.tex.dispose();c.tl=null}if(CB.mesh)CB.mesh.visible=false;CB.sig='';CB.f=0;TLB.sel=null;
- C=CITY.map(([n,lat,lon,o,k])=>({n,lat,lon,o,k,pos:ll(lat,lon),qs:newQ(),port:null}));applyGDP();
+ C=CITY.map(([n,lat,lon,o,k])=>({n,lat,lon,o,o0:o,k,pos:ll(lat,lon),qs:newQ(),port:null}));applyGDP();
  for(const c of C){if(!isLand(c.pos)){let f=null;for(let r=10;r<=150&&!f;r+=10)for(let i=0;i<16;i++){const q=bearing(c.pos,i/16*6.283,r);if(isLand(q)){f=q;break}}if(f)c.pos=f}c.port=c.k==='x'?null:findPort(c.pos)}
  ALS=[];offer=null;offerT=0;panelFoe=null;F.forEach((f,i)=>{f.thr={};f.refuse=0;f.money=50;f.nukes=0;f.aiT=.05+RNG()*.8;f.offer=null;f.offerT=0;f.tgt=null;f.stage=null;f.amph=false;f.dead=false});
  const j=p=>bearing(p,RNG()*6.28,RNG()*12);
@@ -1538,17 +1538,20 @@ const DF=()=>DIFFS[DIFF];
 const RC={};
 function pickTarget(fi,mine){
  const f=F[fi];const alF=allyOf(fi),cands0=C.filter(c=>c.o!==fi&&!allied(c.o,fi)).map(c=>{let best=null,bd=-2;for(const m of mine){const d=m.pos.dot(c.pos);if(d>bd){bd=d;best=m}}return{c,s:best,km:Math.acos(clampd(bd))*RE}}).sort((a,b)=>a.km-b.km);const cands=cands0.slice(0,8);if(alF)cands.push(...cands0.filter(x=>x.c.o===alF.enemy).slice(0,4));
+ cands.push(...cands0.filter(x=>x.c.o0===fi&&!cands.includes(x)).slice(0,4));/* recuperar lo perdido */
  // how hard a target is for the army this nation actually has: strong neighbours push it to look overseas
  let army=0;for(const s of S)if(s.o===fi&&!s.car&&s.hp>0&&T[s.t].d==='land')army+=cnt(s);
  const hard=c=>{const n=defense(c)*DF().need+DF().add,a=Math.max(4,army*.8);return n>a?(n-a)*220:0};
  let best=null,bs=1e18;
- for(const x of cands){if(HUM.has(x.c.o)&&day<DF().grace)continue;const rk=x.s.n+'>'+x.c.n;if(!(rk in RC))RC[rk]=route(x.s.pos,x.c.pos,'land').trunc;if(RC[rk])continue;const sc=x.km+defense(x.c)*90+(x.c.o===NEU?-400:0)+(x.c.o===P?DF().pen:0)+(alF&&x.c.o===alF.enemy?-1800:0)+hard(x.c);if(sc<bs){bs=sc;best=x}}
+ const evalLand=list=>{for(const x of list){if(HUM.has(x.c.o)&&day<DF().grace)continue;const rk=x.s.n+'>'+x.c.n;if(!(rk in RC))RC[rk]=route(x.s.pos,x.c.pos,'land').trunc;if(RC[rk])continue;const sc=x.km+defense(x.c)*90+(x.c.o===NEU?-400:0)+(x.c.o===P?DF().pen:0)+(alF&&x.c.o===alF.enemy?-1800:0)+(x.c.o0===fi?-900:0)+hard(x.c);if(sc<bs){bs=sc;best=x}}};
+ evalLand(cands);
  // overseas: weakly held port cities on any continent; a landing has a fixed cost, so it wins only when the land war is hard or impossible
  // armies the owner keeps within ~700 km: a landing next to a big army gets crushed by reinforcements
  const RG=new Map(),region=c=>{const k=c.o+'|'+Math.round(c.lat/6)+'|'+Math.round(c.lon/6);let v=RG.get(k);if(v===undefined){v=0;const cc=Math.cos(700/RE);for(const s of S)if(s.o===c.o&&!s.car&&s.hp>0&&T[s.t].armed&&T[s.t].d!=='sea'&&s.pos.dot(c.pos)>cc)v+=cnt(s);RG.set(k,v)}return v};
  const ports=mine.filter(m=>m.port);let sea=null,ss=1e18;
  if(ports.length)for(const c of C){if(c.o===fi||allied(c.o,fi)||!c.port||(HUM.has(c.o)&&day<DF().grace))continue;let s=null,bd=-2;for(const m of ports){const d=m.pos.dot(c.pos);if(d>bd){bd=d;s=m}}const km=Math.acos(clampd(bd))*RE;if(km>9000)continue;const dfc=defense(c);
-  const sc=1100+km*.2+dfc*260+region(c)*60+(dfc<=0?-900:0)+(c.o===NEU?-300:0)+(c.k==='C'?-250:c.k==='M'?-150:0)+(c.o===P?DF().pen:0)+(alF&&c.o===alF.enemy?-1200:0)+hard(c);if(sc<ss){ss=sc;sea={c,s}}}
+  const sc=1100+km*.2+dfc*260+region(c)*60+(dfc<=0?-900:0)+(c.o===NEU?-300:0)+(c.k==='C'?-250:c.k==='M'?-150:0)+(c.o===P?DF().pen:0)+(alF&&c.o===alF.enemy?-1200:0)+(c.o0===fi?-700:0)+hard(c);if(sc<ss){ss=sc;sea={c,s}}}
+ if(!best&&!sea)evalLand(cands0.slice(8,90));/* ninguna nacion se queda sin objetivo */
  if(best){f.tgt=best.c;f.stage=best.s;f.amph=false;return}
  if(sea){f.tgt=sea.c;f.stage=sea.s;f.amph=true}else if(best){f.tgt=best.c;f.stage=best.s;f.amph=false}else f.tgt=null;
 }
@@ -1559,14 +1562,14 @@ function aiDefense(fi,mine,inc){const committed=new Set(),thr=[];
   for(const s of S){if(s.car||s.hp<=0||!T[s.t].armed||s.o===NEU||!hostile(s.o,fi))continue;const d=s.pos.dot(c.pos);if(d>Math.cos(320/RE)||(s.dest&&s.dest.dot(c.pos)>Math.cos(160/RE)&&d>Math.cos(1300/RE)))tv+=s.hp}
   if(tv<=0)continue;let dv=0;for(const s of S)if(s.o===fi&&!s.car&&s.hp>0&&T[s.t].armed&&s.pos.dot(c.pos)>Math.cos(160/RE))dv+=s.hp*(s.t==='inf'?2:1);thr.push({c,tv,dv,share})}
  thr.sort((a,b)=>b.share-a.share||b.tv-a.tv);
- const maxKm=[900,1600,2600][DIFF],minKeep=[3,2,1][DIFF],ratio=[1.1,1.25,1.45][DIFF];
+ const maxKm=[2200,2800,3600][DIFF],minKeep=[3,2,1][DIFF],ratio=[1.1,1.25,1.45][DIFF];
  for(const th of thr){const need=th.tv*ratio-th.dv;if(need<=0)continue;const cand=[];
   for(const s of S){if(s.o!==fi||s.car||s.hp<=0||s.battle||committed.has(s)||!T[s.t].armed||T[s.t].d==='sea')continue;if(s.pos.dot(th.c.pos)>Math.cos(150/RE))continue;
    const km=ang(s.pos,th.c.pos)*RE;if(km>maxKm)continue;if(T[s.t].d==='air'){if(baseDist(fi,th.c.pos)<=T[s.t].rng)cand.push({s,km});continue}
    if(DIFF===0&&s.dest)continue;cand.push({s,km})}
   cand.sort((a,b)=>a.km-b.km);const avail=cand.reduce((a,x)=>a+cnt(x.s),0);
   // expert weighs the fight: all-in for a vital city, otherwise don't throw units at a lost cause; easier levels only send what they can spare
-  let allIn=false;if(DIFF===2&&avail<need){if(th.share>=.3||th.c.k==='C')allIn=true;else continue}
+  let allIn=false;if(avail<need)allIn=true;
   let sent=0;for(const x of cand){if(!allIn&&sent>=need)break;let u=x.s;
    const home=mine.find(c=>c!==th.c&&c.pos.dot(u.pos)>COS_C);
    if(home&&u.t==='inf'){const other=garrisonAt(home,fi).filter(s=>s!==u&&s.t==='inf').reduce((a,s)=>a+cnt(s),0),keep=Math.max(0,minKeep-other),n=cnt(u);if(keep>0){if(n<=keep)continue;u=split(u,n-keep);if(!u)continue}}
@@ -1577,7 +1580,7 @@ function aiTick(fi){
  const f=F[fi],mine=C.filter(c=>c.o===fi);if(!mine.length)return;
  if(RNG()<.06)aiAllianceCheck(fi);for(const k in f.thr)f.thr[k]*=.985;
  {const loaded=f.amph&&S.some(s=>s.o===fi&&s.t==='trn'&&s.cargo.length);if(!f.tgt||f.tgt.o===fi||allied(f.tgt.o,fi)||!f.stage||f.stage.o!==fi||RNG()<(loaded?0:f.amph?.015:.04))pickTarget(fi,mine)}
- const inc=mine.reduce((a,c)=>a+INC[c.k],0);if(RNG()<[.5,.8,1][DIFF])aiDefense(fi,mine,inc);
+ const inc=mine.reduce((a,c)=>a+INC[c.k],0);aiDefense(fi,mine,inc);/* defender el territorio es la primera prioridad: todos los turnos y en todas las dificultades */
  const my=S.filter(s=>s.o===fi&&!s.car&&s.hp>0);
  let trnCap=my.filter(s=>s.t==='trn'&&f.stage&&s.pos.dot(f.stage.pos)>Math.cos(300/RE)).reduce((a,s)=>a+cnt(s)*10-cargoCount(s),0);
  const ec=econ(fi),cap=ec.up>=ec.inc*.55;
@@ -1600,9 +1603,11 @@ function aiTick(fi){
  for(const s of away){if(s.legs&&s.legs.length)continue;if(!route(s.pos,stage.pos,'land').trunc)issueOrder([s],stage.pos)}
  const near=battles.find(b=>b.owners.has(fi)&&b.pos.dot(stage.pos)>Math.cos(1500/RE));
  const aboard=f.amph?my.filter(s=>s.t==='trn'&&!s.dest&&s.pos.dot(stage.pos)>Math.cos(300/RE)).reduce((a,s)=>a+cargoCount(s),0):0;
- const str=atStage.reduce((a,s)=>a+(!f.amph||s.t==='inf'?cnt(s):0),0)+aboard,need=defense(tgt)*DF().need+DF().add;
+ if(f.waitFrom===undefined)f.waitFrom=day;
+ /* toda nacion quiere conquistar a las demas: la fuerza que exige antes de atacar baja cuanto mas espera (nunca se queda esperando para siempre) */
+ const str=atStage.reduce((a,s)=>a+(!f.amph||s.t==='inf'?cnt(s):0),0)+aboard,need=(defense(tgt)*DF().need+DF().add)*Math.max(.3,1-(day-f.waitFrom)/[26,18,12][DIFF]);
  if(near&&str>0)issueOrder(atStage,near.pos);
- else if(str>=need&&str>0){
+ else if(str>=Math.max(3,need)&&str>0){f.waitFrom=day;
   if(!f.amph)issueOrder(atStage,tgt.pos);
   else{const trns=my.filter(s=>s.t==='trn'&&!s.dest&&s.pos.dot(stage.pos)>Math.cos(300/RE));const cap=trns.reduce((a,s)=>a+cnt(s)*10-cargoCount(s),0);
    if(cap>=Math.min(str,need)){const esc=my.filter(s=>s.t==='flt'&&!s.dest&&s.pos.dot(stage.pos)>Math.cos(400/RE));issueOrder([...atStage.filter(s=>s.t==='inf'),...trns],tgt.pos);if(esc.length)issueOrder(esc,tgt.port||tgt.pos)}}}
