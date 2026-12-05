@@ -1558,7 +1558,7 @@ function pickTarget(fi,mine){
 function garrisonWant(c,fi,inc){if(c.k==='x')return 0;let k=c.k==='C'?3:2;const share=INC[c.k]/(inc||1);if(c.k==='C'||share>=.2)k+=[1,2,3][DIFF];
  if(C.some(o=>o.o!==fi&&o.o!==NEU&&hostile(o.o,fi)&&o.pos.dot(c.pos)>Math.cos(1200/RE)))k+=1;return k}
 function aiDefense(fi,mine,inc){const committed=new Set(),thr=[];
- for(const c of mine){if(c.k==='x')continue;const share=INC[c.k]/(inc||1);if(!(c.k==='C'||share>=.2))continue;let tv=0;
+ for(const c of mine){const share=INC[c.k]/(inc||1);let tv=0;/* todas las ciudades se defienden, tambien los pueblos */
   for(const s of S){if(s.car||s.hp<=0||!T[s.t].armed||s.o===NEU||!hostile(s.o,fi))continue;const d=s.pos.dot(c.pos);if(d>Math.cos(320/RE)||(s.dest&&s.dest.dot(c.pos)>Math.cos(160/RE)&&d>Math.cos(1300/RE)))tv+=s.hp}
   if(tv<=0)continue;let dv=0;for(const s of S)if(s.o===fi&&!s.car&&s.hp>0&&T[s.t].armed&&s.pos.dot(c.pos)>Math.cos(160/RE))dv+=s.hp*(s.t==='inf'?2:1);thr.push({c,tv,dv,share})}
  thr.sort((a,b)=>b.share-a.share||b.tv-a.tv);
@@ -1603,11 +1603,9 @@ function aiTick(fi){
  for(const s of away){if(s.legs&&s.legs.length)continue;if(!route(s.pos,stage.pos,'land').trunc)issueOrder([s],stage.pos)}
  const near=battles.find(b=>b.owners.has(fi)&&b.pos.dot(stage.pos)>Math.cos(1500/RE));
  const aboard=f.amph?my.filter(s=>s.t==='trn'&&!s.dest&&s.pos.dot(stage.pos)>Math.cos(300/RE)).reduce((a,s)=>a+cargoCount(s),0):0;
- if(f.waitFrom===undefined)f.waitFrom=day;
- /* toda nacion quiere conquistar a las demas: la fuerza que exige antes de atacar baja cuanto mas espera (nunca se queda esperando para siempre) */
- const str=atStage.reduce((a,s)=>a+(!f.amph||s.t==='inf'?cnt(s):0),0)+aboard,need=(defense(tgt)*DF().need+DF().add)*Math.max(.3,1-(day-f.waitFrom)/[26,18,12][DIFF]);
+ const str=atStage.reduce((a,s)=>a+(!f.amph||s.t==='inf'?cnt(s):0),0)+aboard,need=defense(tgt)*DF().need+DF().add;
  if(near&&str>0)issueOrder(atStage,near.pos);
- else if(str>=Math.max(3,need)&&str>0){f.waitFrom=day;
+ else if(str>=need&&str>0){
   if(!f.amph)issueOrder(atStage,tgt.pos);
   else{const trns=my.filter(s=>s.t==='trn'&&!s.dest&&s.pos.dot(stage.pos)>Math.cos(300/RE));const cap=trns.reduce((a,s)=>a+cnt(s)*10-cargoCount(s),0);
    if(cap>=Math.min(str,need)){const esc=my.filter(s=>s.t==='flt'&&!s.dest&&s.pos.dot(stage.pos)>Math.cos(400/RE));issueOrder([...atStage.filter(s=>s.t==='inf'),...trns],tgt.pos);if(esc.length)issueOrder(esc,tgt.port||tgt.pos)}}}
