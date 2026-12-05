@@ -1,4 +1,4 @@
-name: Deploy to Firebase Hosting
+name: Deploy to Firebase (Hosting + Database rules)
 
 on:
   push:
@@ -29,7 +29,7 @@ jobs:
       - name: Deploy
         run: |
           set -o pipefail
-          if npx --yes firebase-tools@latest deploy --only hosting --project globalfront2-56bdc --non-interactive 2>&1 | tee deploy.log; then
+          if npx --yes firebase-tools@latest deploy --only hosting,database --project globalfront2-56bdc --non-interactive 2>&1 | tee deploy.log; then
             echo "::notice::Deployed to https://globalfront2-56bdc.web.app"
           else
             grep -iE 'error|denied|permission|not found|disabled|enable|HTTP' deploy.log | tail -n 15 | while IFS= read -r l; do echo "::error::$l"; done
