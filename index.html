@@ -3218,6 +3218,7 @@ async function leaveRoom(silent){const code=MP.room;if(!code)return;const v=MP.R
 /* ---- the multiplayer match ---- */
 function mpBegin(v){const nat=(v.nats||{})[NS.uid];if(nat===undefined){toast('The game started without you');leaveRoom(true);return}
  MP.on=true;MP.st='play';MP.seed=v.seed|0;MP.natOf=v.nats;MP.nats=Object.values(v.nats);DIFF=v.diff|0;MP.TK=0;MP.acc=0;MP.hostTk=0;MP.hostSpd=1;MP.log=[];MP.li=0;MP.cq=[];MP.pub=[];MP.seq=0;MP.pendSnap=null;MP.lastSnapTk=0;MP.defeated=false;MP.spectate=false;MP.offSeen={};MP.vote=null;MP.voted=null;
+ MP.catching=!!(v.host===NS.uid&&v.snap&&v.snap.tk>0);/* anfitrion que vuelve a una partida en curso: primero se pone al dia con lo guardado y luego retoma el mando */
  MP.picking=false;$('#intro').style.display='none';$('#istep').innerHTML='';$('#pick').style.display='none';$('#lobbyx')&&($('#lobbyx').style.display='none');
  startGame(nat,true);spd=1;setStatus('game',{r:MP.room,nat});document.body.classList.add('mpg');
  toast(`${F[nat].flag} ${F[nat].n} · online match · ${MP.nats.length} players`);say(`${F[nat].n} command online`,false);
@@ -3227,7 +3228,7 @@ function mpBegin(v){const nat=(v.nats||{})[NS.uid];if(nat===undefined){toast('Th
  MP.hoffs.push(NET.on(R('vote'),vt=>mpOnVote(vt)));
  MP.hoffs.push(NET.onAdd(R('msg'),(k,m)=>{if(m&&NET.now()-(m.at||0)<20000)showQmsg(m)}));
  mpRoomUpdate(v)}
-function mpRoomUpdate(v){if(!MP.on)return;const wasHost=MP.host;MP.host=v.host===NS.uid;MP.hostUid=v.host;
+function mpRoomUpdate(v){if(!MP.on)return;const wasHost=MP.host;MP.host=v.host===NS.uid&&!MP.catching;MP.hostUid=v.host;
  if(MP.host&&!wasHost){mpBecomeHost()}else if(!MP.host&&wasHost){mpDemote()}
  // host: watch connections, hand nations of absent players to the AI, and back
  const pl=v.pl||{};const now=performance.now();
@@ -3256,10 +3257,12 @@ function mpTick(){
 function mpFrame(dt){const rate=SPEEDS[MP.host?spd:MP.hostSpd]/DAY_SEC||(!MP.host&&MP.TK<MP.hostTk?SPEEDS[1]/DAY_SEC:0);
  if(MP.host){MP.acc+=dt*rate;let n=0;while(MP.acc>=.01&&n<24){mpTick();MP.acc-=.01;n++}if(n>=24)MP.acc=0;MP.alpha=Math.min(1,MP.acc/.01);
   MP.pubT+=dt;if(MP.pubT>.12||MP.pub.length>12)mpPublish();MP.snapT+=dt;if(MP.snapT>12)mpSnapshot();mpVoteTick()}
- else{if(MP.pendSnap&&MP.pendSnap.tk<MP.TK-1){mpApply(MP.pendSnap);MP.pendSnap=null}
+ else{/* quien entra o vuelve a una partida en curso salta al ultimo estado guardado en vez de simular desde el dia 0 */
+  if(MP.pendSnap&&(MP.pendSnap.tk<MP.TK-1||MP.pendSnap.tk-MP.TK>60)){mpApply(MP.pendSnap);MP.pendSnap=null}
   const behind=MP.hostTk-MP.TK;if(behind>400&&!MP.pendSnap){MP.alpha=1;return}
   MP.acc+=dt*rate*(behind>8?Math.min(6,behind/4):1);let n=0;while(MP.acc>=.01&&MP.TK<MP.hostTk&&n<60){mpTick();MP.acc-=.01;n++}
-  if(MP.TK>=MP.hostTk)MP.acc=Math.min(MP.acc,.0099);MP.alpha=Math.min(1,MP.acc/.01);spd=MP.hostSpd}}
+  if(MP.TK>=MP.hostTk)MP.acc=Math.min(MP.acc,.0099);MP.alpha=Math.min(1,MP.acc/.01);spd=MP.hostSpd;
+  if(MP.catching&&MP.TK>0&&MP.TK>=MP.hostTk&&!MP.pendSnap){MP.catching=false;if(MP.R)mpRoomUpdate(MP.R)}}}
 function mpPublish(force){MP.pubT=0;const up={clk:{tk:MP.TK,spd}};for(const e of MP.pub)up['log/t'+String(e.tk).padStart(9,'0')+'_'+String(e.q).padStart(6,'0')]=e;MP.pub=[];NET.update(R(),up)}
 function mpSnapshot(){MP.snapT=0;mpPublish();const d=mpSnap(),prev=MP.lastSnapTk;MP.lastSnapTk=MP.TK;const up={snap:{tk:MP.TK,d:JSON.stringify(d)}};
  // prune log entries older than the previous snapshot
