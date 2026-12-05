@@ -613,8 +613,10 @@ KP:Pyongyang 10,Wonsan 1,Chongjin 1
 CU:Havana 40,Santiago de Cuba 6,Camagüey 4
 PT:Lisbon 120,Porto 50,Coimbra 10,Faro 8
 NE:Kinshasa 30,Reykjavík 25,Auckland 120`.split('\n').forEach(l=>l.slice(3).split(',').forEach(e=>{const i=e.lastIndexOf(' ');CGDP[e.slice(0,i)]=+e.slice(i+1)}));
-/* balance: city limit by country size: small 2, medium 5, large 10 (dropping the lowest GDP first, iconic or far-away cities last, never the capital),
-   at most half of them with buildings (the rest become towns), at least 2 cities each */
+/* balance: city limit by country size: small 2, medium 5, large 9 (dropping the lowest GDP first, iconic or far-away cities last, never the capital),
+   at most half of them with buildings (the rest become towns), at least 2 cities each.
+   Nations that had 10 cities (US, China, Russia, India, Brazil, Canada) lose one and their barracks cities (m) become towns;
+   their capital and major hubs (M) keep their rank */
 {const SMALLN=new Set(['South Korea','Netherlands','Israel','United Arab Emirates','Singapore','Bangladesh','Greece','North Korea','Cuba','Portugal']),
  BIGN=new Set(['United States','China','Russia','India','Brazil','Canada','Australia','Mexico','Indonesia','Saudi Arabia','Iran','Argentina','Algeria','Kazakhstan']);
  const ICON=new Set(['Las Vegas','Honolulu','Anchorage','Lhasa','Urumqi','Hong Kong','Sochi','Murmansk','Vladivostok','Agra','Varanasi','Panaji','Kyoto','Naha','Cancún','Acapulco','Palma','Málaga','Florence','Venice','Nice','Liverpool','Cardiff','Rio de Janeiro','Manaus','Alice Springs','Darwin','Whitehorse','Ushuaia','Luxor','Sharm el-Sheikh','Mecca','Medina','Phuket','Cusco']);
@@ -622,10 +624,11 @@ NE:Kinshasa 30,Reykjavík 25,Auckland 120`.split('\n').forEach(l=>l.slice(3).spl
  if(CN.find(c=>c[0]==='Singapore'))CN.find(c=>c[0]==='Singapore')[4].push(['Jurong',1.33,103.71,'x']);
  for(const c of CN){let L=c[4];
   const remote=x=>L.every(y=>y===x||R(x,y)>1500);
-  const kr=x=>x[3]==='M'?3:x[3]==='m'?2:1,lim=SMALLN.has(c[0])?2:BIGN.has(c[0])?10:5;
+  const kr=x=>x[3]==='M'?3:x[3]==='m'?2:1,lim=SMALLN.has(c[0])?2:BIGN.has(c[0])?9:5,cut=L.length>9;
   while(L.length>lim){const pr=x=>ICON.has(x[0])||remote(x)?1:0,cand=L.filter(x=>x[3]!=='C').sort((a,b)=>pr(a)-pr(b)||(CGDP[a[0]]||0)-(CGDP[b[0]]||0)||kr(a)-kr(b));if(!cand.length)break;L=L.filter(x=>x!==cand[0])}
-  const maxRel=Math.max(1,Math.floor(L.length/2)),rank=L.filter(x=>x[3]!=='C').sort((a,b)=>(CGDP[b[0]]||0)-(CGDP[a[0]]||0));let rel=1;
+  const maxRel=Math.max(1,Math.floor((cut?10:L.length)/2)),rank=L.filter(x=>x[3]!=='C').sort((a,b)=>(CGDP[b[0]]||0)-(CGDP[a[0]]||0));let rel=1;
   for(const x of rank){if(x[3]==='x')continue;if(rel<maxRel)rel++;else x[3]='x'}
+  if(cut)for(const x of L)if(x[3]==='m')x[3]='x';
   c[4]=L}}
 const NEU=CN.length;
 const ISO='US CN RU IN JP DE GB FR IT BR CA KR AU MX ES ID TR SA IR PK EG NG ZA AR PL UA NL SE NO IL AE TH VN PH MY SG BD CO CL PE VE ET KE DZ MA KZ IQ GR KP CU PT'.split(' ');
