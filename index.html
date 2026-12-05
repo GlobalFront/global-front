@@ -1410,6 +1410,7 @@ const GH=.0128;function gridOf(list){const m=new Map();for(let i=0;i<list.length
 function nearU(m,p,out){const x=Math.floor(p.x/GH)+600,y=Math.floor(p.y/GH)+600,z=Math.floor(p.z/GH)+600;out.length=0;for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(let c=-1;c<=1;c++){const l=m.get(((x+a)*1300+(y+b))*1300+(z+c));if(l)for(const i of l)out.push(i)}return out}
 const _nb=[],_nb2=[];
 function nearIdx(m,p){const x=Math.floor(p.x/GH)+600,y=Math.floor(p.y/GH)+600,z=Math.floor(p.z/GH)+600,out=[];for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(let c=-1;c<=1;c++){const l=m.get(((x+a)*1300+(y+b))*1300+(z+c));if(l)for(const i of l)out.push(i)}return out.sort((u,v)=>u-v)}
+let BSITES=[];/* fixed battle points, kept from tick to tick */
 let CG_=null,CG_C=null;function CGR(){if(CG_C!==C){CG_C=C;CG_=gridOf(C)}return CG_}
 /* battle bonuses (damage only): attacking an enemy city: bombers x2, tanks x1.5;
    defending your own city: infantry x1.5. Open field and allied help: x1 */
@@ -1428,9 +1429,17 @@ function fight(dt){
  const par=act.map((_,i)=>i),fd=i=>{while(par[i]!==i)i=par[i]=par[par[i]];return i},eng=new Array(act.length).fill(false);
  const AG=gridOf(act),HC=new Map(),hos=(x,y)=>{const k=x*4096+y;let v=HC.get(k);if(v===undefined){v=hostile(x,y);HC.set(k,v)}return v};for(let i=0;i<act.length;i++){const a=act[i];for(const j of nearU(AG,a.pos,_nb)){if(j<=i)continue;const b=act[j];const dd=a.pos.dot(b.pos);if(hos(a.o,b.o)&&dd>COS_B&&(dd>COS_NEAR||a.dest||b.dest||a.wasB||b.wasB)&&!passBy(a,b)&&!navLand(a,b)){par[fd(i)]=fd(j);eng[i]=eng[j]=true}}}
  const groups=new Map();act.forEach((s,i)=>{if(!eng[i])return;const r=fd(i);if(!groups.has(r))groups.set(r,[]);groups.get(r).push(s)});
- act.forEach((s,i)=>{if(eng[i])return;let bj=-1;for(const j of nearU(AG,s.pos,_nb)){if(!eng[j]||(bj>=0&&j>bj))continue;const m=act[j];if(m.o===s.o&&m.pos.dot(s.pos)>COS_B)bj=j}if(bj>=0)groups.get(fd(bj)).push(s)});
- battles=[];let bid=1;
- for(const mem of groups.values()){
+ /* cada batalla queda fija en el punto donde empezo: solo combaten las unidades dentro de ese espacio (70 km);
+    para sumarse, otras tropas tienen que acercarse a ese punto (quietas alli o con la orden terminando alli) */
+ const used=[],G2=[],inB=new Set();
+ const Q=[...groups.values()];for(let it=0;Q.length&&it<400;it++){const mem0=Q.shift();const c0=new V3();for(const s of mem0)c0.add(s.pos);c0.normalize();
+  let site=null,bd=COS_B;for(const st of BSITES){const d=st.dot(c0);if(d>bd&&!used.includes(st)){bd=d;site=st}}
+  if(!site)site=c0.clone();
+  used.push(site);const mem=mem0.filter(s=>s.pos.dot(site)>COS_B),rest=mem0.filter(s=>s.pos.dot(site)<=COS_B);
+  for(const s of mem)inB.add(s);G2.push({mem,site});if(rest.length>1&&rest.length<mem0.length&&rest.some(a=>rest.some(b=>hostile(a.o,b.o))))Q.push(rest)}
+ for(const g of G2){const own=new Set(g.mem.map(s=>s.o));for(const s of act){if(inB.has(s)||!own.has(s.o)||s.pos.dot(g.site)<=COS_B)continue;const end=s.legs&&s.legs.length?s.legs[s.legs.length-1]:s.dest;if(end&&end.dot(g.site)<=COS_B)continue;g.mem.push(s);inB.add(s)}}
+ battles=[];let bid=1;const keep=[];
+ for(const g of G2){const mem=g.mem;if(!mem.some(a=>mem.some(b=>hostile(a.o,b.o))))continue;keep.push(g.site);
   const id=bid++;const sides=new Map();
   for(const s of mem){s.battle=id;s.mult=1;s.dm=battleDM(s);
    if(!sides.has(s.o))sides.set(s.o,{pool:0,atk:0,mem:[]});const sd=sides.get(s.o);sd.mem.push(s);if(T[s.t].armed){sd.pool+=s.hp;sd.atk+=s.hp*s.dm}}
@@ -1439,12 +1448,12 @@ function fight(dt){
   for(const[o,L]of loss){let d=L;const sd=sides.get(o);
    const phases=[sd.mem.filter(s=>T[s.t].d!=='air'&&T[s.t].armed),sd.mem.filter(s=>T[s.t].d!=='air'&&!T[s.t].armed),sd.mem.filter(s=>T[s.t].d==='air')];
    for(const ph of phases){if(d<=0)break;const tot=ph.reduce((a,s)=>a+s.hp*s.mult,0);if(tot<=0)continue;const take=Math.min(d,tot);for(const s of ph)s.hp-=take*(s.hp*s.mult/tot)/s.mult;d-=take}}
-  const ctr=new V3();for(const s of mem)ctr.add(s.pos);ctr.normalize();
   const sl=[...sides].map(([o,sd])=>({o,pool:sd.atk,n:sd.mem.reduce((a,s)=>a+cnt(s),0)})).filter(x=>x.n>0).sort((a,b)=>b.pool-a.pool||b.n-a.n);
   for(const[o]of sides)for(const[o2]of sides)if(o!==o2&&o<NEU&&o2<NEU&&hostile(o,o2)){F[o].thr[o2]=(F[o].thr[o2]||0)+dt*1.5}
   for(const al of ALS)if(sides.has(al.enemy)&&[...al.m].some(o=>sides.has(o)))al.last=day;
-  battles.push({id,mem,owners:new Set(sides.keys()),pos:ctr,sides:sl});
+  battles.push({id,mem,owners:new Set(sides.keys()),pos:g.site,sides:sl});
  }
+ BSITES=keep;
 }
 function capture(){
  const GS=S.filter(s=>!s.car&&s.hp>0&&T[s.t].d==='land'),GG=gridOf(GS);
